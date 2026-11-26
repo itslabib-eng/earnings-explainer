@@ -1,0 +1,16 @@
+# Look and feel of the whole app
+[theme]
+base = "light"
+primaryColor = "#257de0"
+backgroundColor = "#fafaf8"
+secondaryBackgroundColor = "#f0f1ef"
+textColor = "#1d2129"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+baseRadius = "0.6rem"
+borderColor = "#e3e4e1"
+
+[theme.sidebar]
+backgroundColor = "#f0f1ef"
+
+[client]
+toolbarMode = "minimal"

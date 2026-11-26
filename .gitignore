@@ -1,0 +1,6 @@
+# Private settings: your SEC contact email
+.streamlit/secrets.toml
+
+# Python
+__pycache__/
+*.pyc
