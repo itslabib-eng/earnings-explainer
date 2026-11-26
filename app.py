@@ -245,7 +245,16 @@ for key, default in (("ticker", "BE"), ("year", 2026), ("quarter", 3)):
     st.session_state.setdefault(key, default)
 
 # Your email, sent to the SEC with each request (see sd.contact_email). Visitors never see it.
+# Online, Streamlit Community Cloud hands secrets to the app only through st.secrets,
+# so read it from there first and pass it on to sec_data.
+try:
+    _secret = str(st.secrets.get("SEC_CONTACT_EMAIL", "")).strip()
+except Exception:            # no secrets set up at all
+    _secret = ""
+if "@" in _secret and _secret != sd.PLACEHOLDER_EMAIL:
+    os.environ["SEC_CONTACT_EMAIL"] = _secret
 email = sd.contact_email()
+ONLINE = sd.SECRETS_FILE.as_posix().startswith("/mount/src/")   # running on Streamlit Community Cloud
 
 
 def use_example():
@@ -288,11 +297,22 @@ with st.sidebar:
 if email is None:
     # Only the person running the site sees this, before it's set up
     st.warning("**One-time setup: add your contact email for the SEC.**")
-    st.markdown(f"""
+    why = """
 The SEC asks every tool that downloads its data to say who runs it, with an email
 address in each request. That's your email, as the person running this site.
 Your visitors never see it and are never asked for it.
-
+"""
+    if ONLINE:
+        steps = """
+1. Click **Manage app** (bottom right), then **⋮ → Settings → Secrets**.
+2. Paste this line, with your own email:
+   ```toml
+   SEC_CONTACT_EMAIL = "you@yourmail.com"
+   ```
+3. Click **Save**. The app restarts by itself in about a minute.
+"""
+    else:
+        steps = f"""
 1. Open `{sd.SECRETS_FILE}`
 2. Change the line to your own email:
    ```toml
@@ -300,9 +320,10 @@ Your visitors never see it and are never asked for it.
    ```
 3. Save the file, then refresh this page.
 
-If you put the site online (for example on Streamlit Community Cloud), add the same line
-in its **Secrets** settings instead. Don't upload `secrets.toml` itself.
-""")
+When you put the site online, add the same line in the hosting service's **Secrets**
+settings instead. Don't upload `secrets.toml` itself.
+"""
+    st.markdown(why + steps)
     st.stop()
 
 ticker = (st.session_state.ticker or "").strip().upper()
