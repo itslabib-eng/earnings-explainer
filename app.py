@@ -577,7 +577,11 @@ def chart(series, unit, kind="line"):
     df = pd.DataFrame(rows)
     current = short(f"Q{quarter} {year}")
     names = [n for n in series if n in set(df["Series"])]   # no legend entry for an empty line
-    x = alt.X("Quarter:N", sort=order, title=None)
+    # Quarter names on two lines ("Q3" over "'25"), so all eight fit side by side.
+    # On a very narrow screen, labelOverlap skips some instead of letting them overlap.
+    x = alt.X("Quarter:N", sort=order, title=None,
+              axis=alt.Axis(labelExpr="split(datum.label, ' ')", labelLineHeight=13,
+                            labelOverlap="greedy", labelSeparation=3))
     # Leave empty space above the highest point, so the numbers written at the top
     # of the chart don't sit on the lines
     low, high = min(0, df["Value"].min()), max(0, df["Value"].max())
@@ -618,7 +622,9 @@ def chart(series, unit, kind="line"):
 
     if kind == "bar":
         # The picked quarter in full colour, the others lighter
-        marks = [base.mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5, size=28).encode(
+        # Each bar takes 65% of its quarter's slot, so bars never overlap on narrow screens
+        marks = [base.mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5,
+                               width=alt.RelativeBandSize(0.65)).encode(
             x=x, y=y, tooltip=alt.value(None),
             color=alt.condition(pick, alt.value(BLUE), alt.value(BLUE_LIGHT)))]
         shown = quarter_name + [layer.transform_filter(pick)
@@ -646,8 +652,7 @@ def chart(series, unit, kind="line"):
               .configure_axis(labelFont="Inter", titleFont="Inter", labelColor=MUTED,
                               titleColor=MUTED, labelFontSize=11, titleFontSize=11,
                               titleFontWeight=500, domain=False, ticks=False)
-              # labelOverlap: on narrow phones, skip every other quarter name instead of overlapping
-              .configure_axisX(grid=False, labelAngle=0, labelPadding=8, labelOverlap="greedy", labelSeparation=6)
+              .configure_axisX(grid=False, labelAngle=0, labelPadding=6)
               .configure_axisY(gridColor=GRID, labelPadding=6)
               .configure_legend(labelFont="Inter", labelColor=INK, labelFontSize=12))
     st.altair_chart(styled, width="stretch", theme=None)
