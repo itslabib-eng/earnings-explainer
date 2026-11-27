@@ -6,6 +6,7 @@ Then open the link it prints (usually http://localhost:8501).
 """
 
 import importlib
+import itertools
 import os
 from html import escape
 
@@ -176,8 +177,21 @@ td.num.now { font-weight: 700; color: #1d2129; }
 .chg.bad { color: #c0392b; }
 .chg.flat { color: #6b7280; }
 .calc { color: #b26a00; font-weight: 700; }
-.missing { color: #9ca3af; font-weight: 400; cursor: help;
+.missing { color: #9ca3af; font-weight: 400; cursor: pointer;
            border-bottom: 1px dotted #c3c6cc; }
+/* Tapping a blank opens its reason in a panel at the bottom of the screen */
+.why-toggle, .why-sheet { display: none; }
+.why-toggle:checked + .missing { color: #257de0; border-bottom-color: #257de0; }
+.why-toggle:checked + .missing + .why-sheet {
+  display: block; position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%);
+  width: min(26rem, calc(100vw - 2rem)); z-index: 1000; background: #1d2129; color: #f3f4f6;
+  border-radius: 12px; padding: 0.9rem 1rem 0.8rem; box-shadow: 0 14px 34px rgba(0,0,0,0.28);
+  white-space: normal; text-align: left; font-size: 0.86rem; font-weight: 400; line-height: 1.5; }
+.why-sheet b { display: block; color: #fff; margin-bottom: 0.25rem; }
+.why-close { display: block; width: fit-content; margin-top: 0.55rem; color: #8ec1ff;
+             font-weight: 600; cursor: pointer; }
+/* A blank in a pinned column: lift its cell so the panel isn't drawn under other pinned cells */
+table.report td:has(.why-toggle:checked) { z-index: 1001; }
 .tbl-note { color: #6b7280; font-size: 0.82rem; margin-top: 0.6rem; line-height: 1.5; }
 
 /* Data checks */
@@ -668,20 +682,35 @@ with c4.container(border=True):
 # ---------------------------------------------------------
 # 4. The three reports + ratios
 # ---------------------------------------------------------
-def cell(quarter_values, name):
+_blank_ids = itertools.count()
+
+
+def blank(label, reason, group):
+    """
+    A blank in a table that explains itself. Hover shows the reason (computers);
+    tapping or clicking opens a panel at the bottom of the screen with the reason
+    and a Close button (phones can't hover). `group` is one per table: opening one
+    reason closes any other in the same table.
+    """
+    i = next(_blank_ids)
+    return (f'<input type="radio" class="why-toggle" name="{group}" id="why-{i}">'
+            f'<label class="missing" for="why-{i}" title="{escape(reason, quote=True)}">{label}</label>'
+            f'<span class="why-sheet"><b>Why there\'s no number</b>{escape(reason)}'
+            f'<label class="why-close" for="{group}-none">Close</label></span>')
+
+
+def cell(quarter_values, name, group):
     """A table value, marked * if the app calculated it, n/m if it would mean nothing."""
     if not quarter_values:                       # that whole quarter isn't available
-        return '<span class="missing" title="This quarter isn\'t in the company\'s filings.">—</span>'
+        return blank("—", "This quarter isn't in the company's filings.", group)
     if quarter_values.get(name) is None:
-        # Hovering over the blank says why it's blank
-        reason = escape(sd.why_missing(name, quarter_values), quote=True)
         if name in quarter_values.get("_not_meaningful", ()):
             label = "n/m"
         elif name in quarter_values.get("_not_reported", ()):
             label = "not reported"
         else:
             label = "—"
-        return f'<span class="missing" title="{reason}">{label}</span>'
+        return blank(label, sd.why_missing(name, quarter_values), group)
     text = fmt(quarter_values.get(name), sd.UNITS[name])
     if name in quarter_values.get("_calculated", ()):
         text += '<span class="calc"> *</span>'
@@ -733,13 +762,14 @@ def report_table(report, names, compare):
                     for h in [now] + [by_label[c] for c in compare])]
     key = [n for n in shown if n in KEY_LINES[report]]
     extra = [n for n in shown if n not in key]
+    group = "why-" + report.replace(" ", "-").lower()     # one open reason per table at a time
 
     def rows(lines):
         return "".join(
             f'<tr><td class="line"><div class="name">{escape(n)}</div>'
             f'<div class="def">{escape(sd.DEFINITIONS.get(n, ""))}</div></td>'
-            f'<td class="num now">{cell(now, n)}</td>'
-            + "".join(f'<td class="num grp">{cell(by_label[c], n)}</td>'
+            f'<td class="num now">{cell(now, n, group)}</td>'
+            + "".join(f'<td class="num grp">{cell(by_label[c], n, group)}</td>'
                       f'<td class="num">{change_cell(n, by_label[c])}</td>' for c in compare)
             + "</tr>"
             for n in lines)
@@ -757,7 +787,9 @@ def report_table(report, names, compare):
                      f"Show all {len(shown)} lines", "Show key lines only",
                      report.replace(" ", "-").lower()) if extra else ""
     hidden = len(names) - len(shown)
-    st.html(f'<div class="tbl-wrap"><table class="report" {width}>{cols}<thead>{head}</thead>'
+    # The "nothing open" choice that every Close button selects
+    closed = f'<input type="radio" class="why-toggle" name="{group}" id="{group}-none" checked>'
+    st.html(closed + f'<div class="tbl-wrap"><table class="report" {width}>{cols}<thead>{head}</thead>'
             f'<tbody>{rows(key or shown)}</tbody></table>{more if key else ""}</div>'
             + (f'<div class="tbl-note">{hidden} line{"s" if hidden != 1 else ""} this company '
                f'doesn\'t report {"are" if hidden != 1 else "is"} hidden.</div>' if hidden else ""))
@@ -788,7 +820,7 @@ with tabs[3]:
     report_table("Ratios", list(sd.RATIO_UNITS), compare)
     st.caption("P/E, market cap and price-to-sales need the live share price, "
                "so they're not here yet.")
-st.markdown('<div class="tbl-note">Hover over a blank (<span class="missing">—</span>) to see '
+st.markdown('<div class="tbl-note">Tap or hover over a blank (<span class="missing">—</span>) to see '
             'why there\'s no number. <span class="calc">*</span> The company didn\'t file this '
             'line, so the app calculated it from other lines. <b>n/m</b> = not meaningful '
             '(for example, dividing by negative equity). <b>Not reported</b> = the company '
