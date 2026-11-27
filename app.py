@@ -88,10 +88,25 @@ st.markdown("""
 .sec-title { font-size: 1.55rem; font-weight: 720; letter-spacing: -0.015em; margin: 0.15rem 0 0.2rem; }
 .sec-note { color: #6b7280; font-size: 0.95rem; }
 
-/* Headline numbers */
-[data-testid="stMetric"] { background: #fff; }
-[data-testid="stMetricValue"] { font-size: 1.65rem; font-weight: 700; letter-spacing: -0.01em; }
-[data-testid="stMetricLabel"] p { font-size: 0.8rem; font-weight: 600; color: #6b7280; }
+/* Headline numbers: five cards across, two per row on phones */
+.kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.75rem; align-items: start; }
+.kpi { background: #fff; border: 1px solid #e3e4e1; border-radius: 12px; padding: 0.85rem 0.95rem 0.7rem; }
+.kpi-label { font-size: 0.8rem; font-weight: 600; color: #6b7280; }
+.kpi-value { font-size: 1.65rem; font-weight: 700; letter-spacing: -0.01em; color: #1d2129;
+             margin: 0.15rem 0 0.35rem; line-height: 1.15; }
+.kpi-value.small { font-size: 1.15rem; color: #9ca3af; padding: 0.25rem 0; }
+.kpi-delta { display: inline-block; font-size: 0.8rem; font-weight: 600; border-radius: 999px;
+             padding: 0.1rem 0.5rem; }
+.kpi-delta.good { color: #17803f; background: rgba(31,157,85,0.1); }
+.kpi-delta.bad { color: #c0392b; background: rgba(192,57,43,0.09); }
+.kpi-delta.flat { color: #6b7280; background: #f1f1ef; }
+.kpi-help { margin-top: 0.55rem; }
+.kpi-help summary { cursor: pointer; color: #257de0; font-size: 0.78rem; font-weight: 600;
+                    list-style: none; }
+.kpi-help summary::-webkit-details-marker { display: none; }
+.kpi-help summary::before { content: "ⓘ "; }
+.kpi-help p { color: #4b5563; font-size: 0.8rem; line-height: 1.45; margin: 0.4rem 0 0; }
+@media (max-width: 900px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
 
 /* Signal cards */
 .signals { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.8rem; }
@@ -189,8 +204,11 @@ td.num.now { font-weight: 700; color: #1d2129; }
   .sec { margin: 2rem 0 0.8rem; }
   .sec-title { font-size: 1.3rem; }
 
-  /* Smaller headline cards so all five don't take three screens */
-  [data-testid="stMetricValue"] { font-size: 1.4rem; }
+  /* Headline cards two per row, so all five fit on about one screen */
+  .kpis { grid-template-columns: repeat(2, 1fr); gap: 0.6rem; }
+  .kpi:last-child:nth-child(odd) { grid-column: span 2; }   /* lone last card: full width */
+  .kpi { padding: 0.75rem 0.8rem 0.65rem; }
+  .kpi-value { font-size: 1.35rem; }
 
   /* Tables: narrower columns; swipe sideways for the rest */
   .tbl-wrap { --line: 140px; --num: 88px; }
@@ -458,23 +476,44 @@ statement** asks *where did the actual cash go?*
 # 1. Headline numbers
 # ---------------------------------------------------------
 section("1 · The headline", "Five numbers that tell most of the story",
-        f"Arrows compare with {year_ago_label}. Hover over the ? to see what each number means.")
+        f"Arrows compare with {year_ago_label}. Tap “What is this?” on any card to learn "
+        "what the number means.")
 headline = ["Revenue", "Gross margin", "Net income", "Operating cash flow", "Free cash flow"]
-for col, name in zip(st.columns(len(headline)), headline):
+
+
+def headline_card(name):
+    """
+    One headline number as a card. The explanation opens inside the card when
+    "What is this?" is tapped, which works on phones (a hover tooltip doesn't).
+    """
     unit = sd.UNITS[name]
-    d = change(now.get(name), year_ago.get(name), unit)
+    new, old = now.get(name), year_ago.get(name)
+    d = change(new, old, unit)
     if d in ("Turned positive", "Turned negative"):
         # % change is meaningless across zero, so show the dollar move instead
-        move = now[name] - year_ago[name]
+        move = new - old
         d = ("+" if move >= 0 else "") + fmt(move, unit)
     label = {"Operating cash flow": "Operating cash"}.get(name, name)
-    not_reported = name in now.get("_not_reported", ())
-    help_text = sd.DEFINITIONS.get(name, "")
-    if now.get(name) is None:
-        # Say why it's blank, not just what it would have meant
-        help_text += f"\n\n**Why there's no number:** {sd.why_missing(name, now)}"
-    col.metric(label, "Not reported" if not_reported else fmt(now.get(name), unit),
-               delta=None if d in ("—", "0.0 pts") else d, help=help_text, border=True)
+    if new is None:
+        value = "Not reported" if name in now.get("_not_reported", ()) else "—"
+        explain = (f'<p>{escape(sd.DEFINITIONS.get(name, ""))}</p>'
+                   f'<p><b>Why there\'s no number:</b> {escape(sd.why_missing(name, now))}</p>')
+        link = "Why no number?"
+    else:
+        value = fmt(new, unit)
+        explain = f'<p>{escape(sd.DEFINITIONS.get(name, ""))}</p>'
+        link = "What is this?"
+    if d in ("—", "0.0 pts"):
+        delta = '<div class="kpi-delta flat">No change</div>' if d == "0.0 pts" else ""
+    else:
+        arrow = "↑" if new > old else "↓"
+        delta = f'<div class="kpi-delta {tone(name, new, old)}">{arrow} {escape(d)}</div>'
+    return (f'<div class="kpi"><div class="kpi-label">{escape(label)}</div>'
+            f'<div class="kpi-value{" small" if new is None else ""}">{value}</div>{delta}'
+            f'<details class="kpi-help"><summary>{link}</summary>{explain}</details></div>')
+
+
+st.html(f'<div class="kpis">{"".join(headline_card(n) for n in headline)}</div>')
 
 # ---------------------------------------------------------
 # 2. What stands out
