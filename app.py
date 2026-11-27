@@ -209,7 +209,8 @@ table.report td:has(.why-toggle:checked) { z-index: 1001; }
 
 /* ---------- Phones ---------- */
 @media (max-width: 640px) {
-  .block-container { padding-left: 1rem; padding-right: 1rem; padding-top: 1rem; }
+  /* Start below Streamlit's top bar (60px, solid on phones), so it doesn't cover the banner */
+  .block-container { padding-left: 1rem; padding-right: 1rem; padding-top: 4.25rem; }
   .hero { padding: 1.2rem 1.1rem; border-radius: 16px; }
   .hero-title { font-size: 1.75rem; }
   .hero-ticker { font-size: 0.8rem; }
