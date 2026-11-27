@@ -56,7 +56,9 @@ EXAMPLES = {
 # ---------------------------------------------------------
 st.markdown("""
 <style>
-.block-container { padding-top: 2rem; padding-bottom: 4rem; max-width: 1180px; }
+/* Start below Streamlit's top bar (60px). It turns solid when the sidebar is closed,
+   and would otherwise cut off the top of the banner. */
+.block-container { padding-top: 4.5rem; padding-bottom: 4rem; max-width: 1180px; }
 [data-testid="stSidebar"] .block-container { padding-top: 1.5rem; }
 
 /* Sidebar brand */
