@@ -513,47 +513,96 @@ def chart(series, unit, kind="line"):
     scale, y_title = (1e9, "$ billions") if biggest >= 1e10 else (1e6, "$ millions")
     if unit == "pct":
         scale, y_title = 0.01, "%"
-    rows = [{"Quarter": short(h["label"]), "Series": legend, "Value": h[var] / scale}
+    order = [short(h["label"]) for h in hist]
+    rows = [{"Quarter": short(h["label"]), "Series": legend, "Value": h[var] / scale,
+             "Label": fmt(h[var], unit),                      # "$1.24B", "33.8%": as on the page
+             "Right half": order.index(short(h["label"])) >= len(order) / 2}
             for h in hist for legend, var in series.items() if h.get(var) is not None]
     if not rows:
         st.caption("Not enough data for this chart.")
         return
     df = pd.DataFrame(rows)
-    order = [short(h["label"]) for h in hist]
     current = short(f"Q{quarter} {year}")
     names = [n for n in series if n in set(df["Series"])]   # no legend entry for an empty line
     x = alt.X("Quarter:N", sort=order, title=None)
-    y = alt.Y("Value:Q", title=y_title, axis=alt.Axis(format=",.0f", tickCount=5))
-    tip = [alt.Tooltip("Quarter:N"), alt.Tooltip("Series:N"),
-           alt.Tooltip("Value:Q", format=",.1f", title=y_title)]
+    # Leave empty space above the highest point, so the numbers written at the top
+    # of the chart don't sit on the lines
+    low, high = min(0, df["Value"].min()), max(0, df["Value"].max())
+    room = (high - low) * 0.5
+    y = alt.Y("Value:Q", title=y_title, axis=alt.Axis(format=",.0f", tickCount=5),
+              scale=alt.Scale(domain=[low, high + room], nice=False))
     base = alt.Chart(df)
+
+    # Tap (or hover) anywhere on the chart: the nearest quarter is picked, and its
+    # numbers are written on the chart. It starts on the quarter picked in the sidebar.
+    pick = alt.selection_point(fields=["Quarter"], nearest=True, on="pointerover",
+                               clear=False, value=[{"Quarter": current}])
+    catcher = (base.mark_point(size=600, opacity=0)
+               .encode(x=x, y=y, tooltip=alt.value(None)).add_params(pick))
+    guide = base.mark_rule(color="#9ca3af", strokeDash=[3, 3]).encode(x=x).transform_filter(pick)
+
+    def labels(y_pos=y, ink=INK, data=base, field="Label", weight=700, **where):
+        """Each picked value as text, with a white outline so it reads over lines."""
+        text = alt.Text(f"{field}:N")
+        return [data.mark_text(fontSize=12, fontWeight=weight, stroke="white", strokeWidth=4,
+                               strokeJoin="round", **where).encode(x=x, y=y_pos, text=text),
+                data.mark_text(fontSize=12, fontWeight=weight, **where).encode(
+                    x=x, y=y_pos, text=text, color=alt.value(ink))]
+
+    def beside_guide(y_pos, ink, data, **style):
+        """Text next to the dashed line: right of it on the left half, left of it on the right half."""
+        out = []
+        for right_half, align, dx in ((False, "left", 6), (True, "right", -6)):
+            test = "datum['Right half']" if right_half else "!datum['Right half']"
+            out += [l.transform_filter(pick).transform_filter(test)
+                    for l in labels(y_pos, ink, data, align=align, dx=dx, baseline="top", **style)]
+        return out
+
+    # The picked quarter's name at the top, since phones skip some names on the axis
+    quarter_name = beside_guide(alt.value(8), MUTED,
+                                base.transform_filter(alt.datum.Series == names[0]),
+                                field="Quarter", weight=500)
+
     if kind == "bar":
-        # The quarter you picked in full colour, the others lighter
-        marks = base.mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5, size=28).encode(
-            x=x, y=y, tooltip=tip,
-            color=alt.condition(alt.datum.Quarter == current, alt.value(BLUE), alt.value(BLUE_LIGHT)))
+        # The picked quarter in full colour, the others lighter
+        marks = [base.mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5, size=28).encode(
+            x=x, y=y, tooltip=alt.value(None),
+            color=alt.condition(pick, alt.value(BLUE), alt.value(BLUE_LIGHT)))]
+        shown = quarter_name + [layer.transform_filter(pick)
+                                for layer in labels(dy=-10, baseline="bottom")]
     else:
         color = alt.Color("Series:N", scale=alt.Scale(domain=names, range=[BLUE, ORANGE][:len(names)]),
                           legend=alt.Legend(orient="top", title=None, symbolType="circle")
                           if len(names) > 1 else None)
-        marks = (base.mark_line(strokeWidth=2.5).encode(
-                     x=x, y=y, color=color, tooltip=tip)
-                 + base.mark_point(size=50, filled=True, opacity=1).encode(
-                     x=x, y=y, color=color, tooltip=tip))
+        marks = [base.mark_line(strokeWidth=2.5).encode(x=x, y=y, color=color, tooltip=alt.value(None)),
+                 base.mark_point(size=50, filled=True, opacity=1).encode(
+                     x=x, y=y, color=color, tooltip=alt.value(None))]
+        big_dot = base.mark_point(size=120, filled=True, opacity=1, stroke="white",
+                                  strokeWidth=2).encode(x=x, y=y, color=color).transform_filter(pick)
+        # The values sit in rows at the top of the chart, under the quarter's name, one
+        # row per line in that line's colour, so lines close together can't make
+        # their labels overlap.
+        shown = [big_dot] + quarter_name
+        for i, name in enumerate(names):
+            shown += beside_guide(alt.value(8 + 17 * (i + 1)), [BLUE, ORANGE][i],
+                                  base.transform_filter(alt.datum.Series == name))
     zero = alt.Chart(pd.DataFrame({"z": [0]})).mark_rule(color="#c9cac6").encode(y="z:Q")
-    styled = ((marks + zero).properties(height=230, background="transparent")
+    styled = (alt.layer(*marks, zero, guide, catcher, *shown)
+              .properties(height=230, background="transparent")
               .configure_view(stroke=None)
               .configure_axis(labelFont="Inter", titleFont="Inter", labelColor=MUTED,
                               titleColor=MUTED, labelFontSize=11, titleFontSize=11,
                               titleFontWeight=500, domain=False, ticks=False)
-              .configure_axisX(grid=False, labelAngle=0, labelPadding=8)
+              # labelOverlap: on narrow phones, skip every other quarter name instead of overlapping
+              .configure_axisX(grid=False, labelAngle=0, labelPadding=8, labelOverlap="greedy", labelSeparation=6)
               .configure_axisY(gridColor=GRID, labelPadding=6)
               .configure_legend(labelFont="Inter", labelColor=INK, labelFontSize=12))
     st.altair_chart(styled, width="stretch", theme=None)
 
 
 section("3 · Trends", f"The last {len(hist)} quarters",
-        "One quarter can mislead. The direction over two years tells you more.")
+        "One quarter can mislead. The direction over two years tells you more. "
+        "Tap or hover on a chart to see the numbers for any quarter.")
 c1, c2 = st.columns(2)
 with c1.container(border=True):
     st.markdown("**Revenue**")
