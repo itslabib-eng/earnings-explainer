@@ -158,6 +158,43 @@ td.num.now { font-weight: 700; color: #1d2129; }
 .check.bad .check-icon { background: rgba(232,164,0,0.2); color: #a36b00; }
 
 .footer { color: #9ca3af; font-size: 0.8rem; text-align: center; margin-top: 3rem; }
+
+/* Column widths for the report tables (both halves use the first row's widths) */
+table.report tr > :nth-child(1) { width: 34%; }
+table.report tr > :nth-child(2), table.report tr > :nth-child(3),
+table.report tr > :nth-child(4) { width: 12%; }
+table.report tr > :nth-child(5) { width: 13%; }
+table.report tr > :nth-child(6) { width: 17%; }
+.phone-only { display: none; }
+
+/* ---------- Phones ---------- */
+@media (max-width: 640px) {
+  .block-container { padding-left: 1rem; padding-right: 1rem; padding-top: 1rem; }
+  .hero { padding: 1.2rem 1.1rem; border-radius: 16px; }
+  .hero-title { font-size: 1.75rem; }
+  .hero-ticker { font-size: 0.8rem; }
+  .hero-sub { font-size: 0.88rem; }
+  .chip { font-size: 0.74rem; padding: 0.25rem 0.65rem; }
+  .sec { margin: 2rem 0 0.8rem; }
+  .sec-title { font-size: 1.3rem; }
+
+  /* Smaller headline cards so all five don't take three screens */
+  [data-testid="stMetricValue"] { font-size: 1.4rem; }
+
+  /* Tables: keep line, year ago, this quarter and change vs a year ago */
+  table.report { font-size: 0.8rem; }
+  table.report th, table.report td { padding: 0.55rem 0.45rem; }
+  table.report th { font-size: 0.64rem; letter-spacing: 0.03em; white-space: normal; }
+  table.report tr > :nth-child(3), table.report tr > :nth-child(6) { display: none; }
+  table.report tr > :nth-child(1) { width: 37%; }
+  table.report tr > :nth-child(2), table.report tr > :nth-child(4),
+  table.report tr > :nth-child(5) { width: 21%; }
+  td.num { white-space: nowrap; }            /* never split "$519.0M" across two lines */
+  td.num .chg { white-space: normal; }       /* but "Turned positive" may wrap */
+  td.line .def { font-size: 0.72rem; }
+  .tbl-wrap .more-btn { margin: 0.6rem 0.45rem; }
+  .phone-only { display: block; }
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -561,7 +598,7 @@ def change_cell(name, base):
     text = change(new, old, sd.UNITS[name])
     if text == "—":
         return '<span class="chg flat">—</span>'
-    arrow = "" if text.startswith("Turned") else ("▲ " if new > old else "▼ " if new < old else "")
+    arrow = "" if text.startswith("Turned") else ("▲&nbsp;" if new > old else "▼&nbsp;" if new < old else "")
     return f'<span class="chg {tone(name, new, old)}">{arrow}{text.lstrip("+-")}</span>'
 
 
@@ -576,9 +613,6 @@ KEY_LINES = {
     "Ratios": ["Gross margin", "Operating margin", "Net margin", "Free cash flow",
                "Current ratio", "Debt to equity"],
 }
-# Same widths for both halves of a table, so the columns line up when it opens
-COLS = ('<colgroup><col style="width:34%"><col style="width:12%"><col style="width:12%">'
-        '<col style="width:12%"><col style="width:13%"><col style="width:17%"></colgroup>')
 
 
 def report_table(report, names):
@@ -602,11 +636,11 @@ def report_table(report, names):
     head = (f"<tr><th>Line</th><th>{short(year_ago_label)}</th>"
             f"<th>{short(f'Q{prev_quarter} {prev_year}')}</th>"
             f"<th>{short(f'Q{quarter} {year}')}</th><th>vs year ago</th><th>vs last quarter</th></tr>")
-    more = show_more(f'<table class="report">{COLS}<tbody>{rows(extra)}</tbody></table>',
+    more = show_more(f'<table class="report"><tbody>{rows(extra)}</tbody></table>',
                      f"Show all {len(shown)} lines", "Show key lines only",
                      report.replace(" ", "-").lower()) if extra else ""
     hidden = len(names) - len(shown)
-    st.html(f'<div class="tbl-wrap"><table class="report">{COLS}<thead>{head}</thead>'
+    st.html(f'<div class="tbl-wrap"><table class="report"><thead>{head}</thead>'
             f'<tbody>{rows(key or shown)}</tbody></table>{more if key else ""}</div>'
             + (f'<div class="tbl-note">{hidden} line{"s" if hidden != 1 else ""} this company '
                f'doesn\'t report {"are" if hidden != 1 else "is"} hidden.</div>' if hidden else ""))
@@ -615,6 +649,9 @@ def report_table(report, names):
 section("4 · The reports", "Line by line",
         "Green and red show whether a change is good or bad news for that line. "
         "Grey means it depends: higher costs can be fine if sales grew more.")
+st.markdown('<div class="phone-only tbl-note">On a phone, the last-quarter columns are hidden '
+            'to fit the screen. Turn your phone sideways to see them.</div>',
+            unsafe_allow_html=True)
 tabs = st.tabs(["Income statement", "Balance sheet", "Cash flow statement", "Ratios"])
 for tab, report in zip(tabs[:3], ["Income statement", "Balance sheet", "Cash flow statement"]):
     with tab:
