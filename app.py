@@ -123,11 +123,28 @@ st.markdown("""
 .more-toggle:not(:checked) ~ .more-btn .when-open { display: none; }
 .more-content > .signals { margin-top: 0.8rem; }
 .tbl-wrap .more-content { border-top: 1px solid #f0f0ee; }
-.tbl-wrap .more-btn { margin: 0.6rem 0.9rem; }
+.tbl-wrap .more-btn { margin: 0.6rem 0.9rem; position: sticky; left: 0.9rem; }
 
-/* Report tables */
-.tbl-wrap { background: #fff; border: 1px solid #e3e4e1; border-radius: 14px; overflow: hidden; }
-table.report { width: 100%; border-collapse: collapse; font-size: 0.9rem; table-layout: fixed; }
+/* Report tables. Too wide for the screen? The box scrolls sideways. */
+.tbl-wrap { background: #fff; border: 1px solid #e3e4e1; border-radius: 14px;
+            overflow-x: auto; -webkit-overflow-scrolling: touch;
+            --line: 270px; --num: 112px; }           /* column widths */
+table.report { border-collapse: separate; border-spacing: 0; font-size: 0.9rem; table-layout: fixed;
+               width: max(100%, calc(var(--line) + var(--n, 5) * var(--num))); }
+table.report col.c-line { width: var(--line); }
+table.report col.c-num { width: var(--num); }
+/* Line names stay put while the numbers scroll underneath */
+table.report td.line, table.report th:first-child {
+  position: sticky; left: 0; z-index: 1; background: #fff; box-shadow: 1px 0 0 #e9e9e6; }
+table.report th:first-child { background: #f6f6f4; z-index: 2; }
+/* The picked quarter stays pinned too, right after the line names */
+table.report td.now, table.report th.now-h {
+  position: sticky; left: var(--line); z-index: 1; box-shadow: 1px 0 0 #dfe7f3; }
+table.report td.now { background: #f6f9fe; }
+table.report th.now-h { color: #1d2129; background: #eef3fb; z-index: 2; }
+table.report .grp { border-left: 1px solid #f0f0ee; }  /* start of each compared quarter */
+.th-sub { font-size: 0.62rem; font-weight: 500; text-transform: none; letter-spacing: 0;
+          color: #9ca3af; margin-top: 0.1rem; }
 table.report th { text-align: right; font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
                   letter-spacing: 0.06em; color: #6b7280; background: #f6f6f4;
                   padding: 0.65rem 0.9rem; border-bottom: 1px solid #e3e4e1; white-space: nowrap; }
@@ -159,12 +176,6 @@ td.num.now { font-weight: 700; color: #1d2129; }
 
 .footer { color: #9ca3af; font-size: 0.8rem; text-align: center; margin-top: 3rem; }
 
-/* Column widths for the report tables (both halves use the first row's widths) */
-table.report tr > :nth-child(1) { width: 34%; }
-table.report tr > :nth-child(2), table.report tr > :nth-child(3),
-table.report tr > :nth-child(4) { width: 12%; }
-table.report tr > :nth-child(5) { width: 13%; }
-table.report tr > :nth-child(6) { width: 17%; }
 .phone-only { display: none; }
 
 /* ---------- Phones ---------- */
@@ -181,18 +192,14 @@ table.report tr > :nth-child(6) { width: 17%; }
   /* Smaller headline cards so all five don't take three screens */
   [data-testid="stMetricValue"] { font-size: 1.4rem; }
 
-  /* Tables: keep line, year ago, this quarter and change vs a year ago */
+  /* Tables: narrower columns; swipe sideways for the rest */
+  .tbl-wrap { --line: 140px; --num: 88px; }
   table.report { font-size: 0.8rem; }
   table.report th, table.report td { padding: 0.55rem 0.45rem; }
   table.report th { font-size: 0.64rem; letter-spacing: 0.03em; white-space: normal; }
-  table.report tr > :nth-child(3), table.report tr > :nth-child(6) { display: none; }
-  table.report tr > :nth-child(1) { width: 37%; }
-  table.report tr > :nth-child(2), table.report tr > :nth-child(4),
-  table.report tr > :nth-child(5) { width: 21%; }
-  td.num { white-space: nowrap; }            /* never split "$519.0M" across two lines */
-  td.num .chg { white-space: normal; }       /* but "Turned positive" may wrap */
+  td.num .chg { white-space: normal; }       /* "Turned positive" may wrap */
   td.line .def { font-size: 0.72rem; }
-  .tbl-wrap .more-btn { margin: 0.6rem 0.45rem; }
+  .tbl-wrap .more-btn { margin: 0.6rem 0.45rem; left: 0.45rem; }
   .phone-only { display: block; }
 }
 </style>
@@ -615,11 +622,27 @@ KEY_LINES = {
 }
 
 
-def report_table(report, names):
+def quarters_back(label):
+    """How many quarters before the picked one: 'Q2 2026' -> 1 when Q3 2026 is picked."""
+    q, y = label.split()
+    return (year * 4 + quarter) - (int(y) * 4 + int(q[1]))
+
+
+def how_long_ago(label):
+    n = quarters_back(label)
+    return {1: "last quarter", 4: "a year ago", 8: "two years ago"}.get(n, f"{n} quarters ago")
+
+
+def report_table(report, names, compare):
+    """
+    One report as a table: the line, the picked quarter, then for each quarter in
+    `compare` (newest first) two columns: its value, and the change from it.
+    Wider than the screen? It scrolls sideways, with the line names pinned on the left.
+    """
     shown = [n for n in names
              if any(h.get(n) is not None or n in h.get("_not_meaningful", ())
                     or n in h.get("_not_reported", ())
-                    for h in (now, last_q, year_ago))]
+                    for h in [now] + [by_label[c] for c in compare])]
     key = [n for n in shown if n in KEY_LINES[report]]
     extra = [n for n in shown if n not in key]
 
@@ -627,20 +650,26 @@ def report_table(report, names):
         return "".join(
             f'<tr><td class="line"><div class="name">{escape(n)}</div>'
             f'<div class="def">{escape(sd.DEFINITIONS.get(n, ""))}</div></td>'
-            f'<td class="num">{cell(year_ago, n)}</td><td class="num">{cell(last_q, n)}</td>'
             f'<td class="num now">{cell(now, n)}</td>'
-            f'<td class="num">{change_cell(n, year_ago)}</td>'
-            f'<td class="num">{change_cell(n, last_q)}</td></tr>'
+            + "".join(f'<td class="num grp">{cell(by_label[c], n)}</td>'
+                      f'<td class="num">{change_cell(n, by_label[c])}</td>' for c in compare)
+            + "</tr>"
             for n in lines)
 
-    head = (f"<tr><th>Line</th><th>{short(year_ago_label)}</th>"
-            f"<th>{short(f'Q{prev_quarter} {prev_year}')}</th>"
-            f"<th>{short(f'Q{quarter} {year}')}</th><th>vs year ago</th><th>vs last quarter</th></tr>")
-    more = show_more(f'<table class="report"><tbody>{rows(extra)}</tbody></table>',
+    # The same column widths for both halves of the table, so they line up
+    cols = ('<colgroup><col class="c-line"><col class="c-num">'
+            + '<col class="c-num"><col class="c-num">' * len(compare) + '</colgroup>')
+    width = f'style="--n: {1 + 2 * len(compare)}"'          # number of number columns
+    head = (f'<tr><th>Line</th><th class="now-h">{short(f"Q{quarter} {year}")}'
+            f'<div class="th-sub">picked</div></th>'
+            + "".join(f'<th class="grp">{short(c)}<div class="th-sub">{how_long_ago(c)}</div></th>'
+                      f'<th>vs {short(c)}<div class="th-sub">change</div></th>' for c in compare)
+            + "</tr>")
+    more = show_more(f'<table class="report" {width}>{cols}<tbody>{rows(extra)}</tbody></table>',
                      f"Show all {len(shown)} lines", "Show key lines only",
                      report.replace(" ", "-").lower()) if extra else ""
     hidden = len(names) - len(shown)
-    st.html(f'<div class="tbl-wrap"><table class="report"><thead>{head}</thead>'
+    st.html(f'<div class="tbl-wrap"><table class="report" {width}>{cols}<thead>{head}</thead>'
             f'<tbody>{rows(key or shown)}</tbody></table>{more if key else ""}</div>'
             + (f'<div class="tbl-note">{hidden} line{"s" if hidden != 1 else ""} this company '
                f'doesn\'t report {"are" if hidden != 1 else "is"} hidden.</div>' if hidden else ""))
@@ -649,15 +678,26 @@ def report_table(report, names):
 section("4 · The reports", "Line by line",
         "Green and red show whether a change is good or bad news for that line. "
         "Grey means it depends: higher costs can be fine if sales grew more.")
-st.markdown('<div class="phone-only tbl-note">On a phone, the last-quarter columns are hidden '
-            'to fit the screen. Turn your phone sideways to see them.</div>',
+
+# Which earlier quarters to compare with. Each one adds two columns.
+earlier = sorted((h["label"] for h in hist if h["label"] != now["label"]), key=quarters_back)
+compare = st.multiselect(
+    "Compare with", earlier,
+    default=[c for c in earlier if quarters_back(c) in (1, 4)],     # last quarter and a year ago
+    format_func=lambda c: f"{c} ({how_long_ago(c)})",
+    key=f"compare-{ticker}-{year}-{quarter}",       # fresh choice for each company and quarter
+    placeholder="Pick earlier quarters to compare with",
+    help="Each quarter you add puts two columns in the tables: its value, and the change "
+         "from it. If the table gets wider than the screen, scroll it sideways.")
+compare = sorted(compare, key=quarters_back)        # newest first, whatever order they were picked
+st.markdown('<div class="phone-only tbl-note">Swipe a table sideways to see more columns.</div>',
             unsafe_allow_html=True)
 tabs = st.tabs(["Income statement", "Balance sheet", "Cash flow statement", "Ratios"])
 for tab, report in zip(tabs[:3], ["Income statement", "Balance sheet", "Cash flow statement"]):
     with tab:
-        report_table(report, [n for n, r in sd.REPORT_OF.items() if r == report])
+        report_table(report, [n for n, r in sd.REPORT_OF.items() if r == report], compare)
 with tabs[3]:
-    report_table("Ratios", list(sd.RATIO_UNITS))
+    report_table("Ratios", list(sd.RATIO_UNITS), compare)
     st.caption("P/E, market cap and price-to-sales need the live share price, "
                "so they're not here yet.")
 st.markdown('<div class="tbl-note">Hover over a blank (<span class="missing">—</span>) to see '
